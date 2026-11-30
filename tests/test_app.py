@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from app.main import app, init_db
@@ -77,3 +79,29 @@ def test_search_treats_wildcards_as_literal_characters(client):
         response = client.get("/search", query_string={"q": wildcard})
         assert response.status_code == 200
         assert response.get_json() == []   
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["127.0.0.1; whoami", "127.0.0.1 && id", "$(whoami)", "-c 3 127.0.0.1", "localhost", ""],
+)
+def test_ping_rejects_invalid_host(client, host):
+    response = client.get("/ping", query_string={"host": host})
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "invalid host"}
+
+
+def test_ping_runs_without_shell(client, monkeypatch):
+    calls = []
+
+    def fake_run(*args, **kwargs):
+        calls.append((args, kwargs))
+        return subprocess.CompletedProcess(args[0], 0, stdout="pong", stderr="")
+
+    monkeypatch.setattr("app.main.subprocess.run", fake_run)
+    response = client.get("/ping", query_string={"host": "127.0.0.1"})
+    assert response.status_code == 200
+    assert response.get_json() == {"returncode": 0, "output": "pong"}
+    command, options = calls[0][0][0], calls[0][1]
+    assert command == ["ping", "-c", "1", "127.0.0.1"]
+    assert options.get("shell", False) is False
