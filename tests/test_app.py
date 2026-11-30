@@ -70,3 +70,10 @@ def test_search_union_payload_does_not_leak_schema(client):
     response = client.get("/search", query_string={"q": payload})
     assert response.status_code == 200
     assert response.get_json() == []    
+
+
+def test_search_treats_wildcards_as_literal_characters(client):
+    for wildcard in ["%", "_"]:
+        response = client.get("/search", query_string={"q": wildcard})
+        assert response.status_code == 200
+        assert response.get_json() == []   
