@@ -45,3 +45,28 @@ def test_sql_injection_payload_is_treated_as_data(client):
     response = client.get("/users", query_string={"name": "' OR '1'='1"})
     assert response.status_code == 200
     assert response.get_json() == []
+
+
+def test_search_finds_partial_name(client):
+    response = client.get("/search", query_string={"q": "li"})
+    assert response.status_code == 200
+    assert response.get_json() == [{"id": 1, "name": "alice", "role": "admin"}]
+
+
+def test_search_single_quote_does_not_crash(client):
+    response = client.get("/search", query_string={"q": "'"})
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+def test_search_injection_payload_is_treated_as_data(client):
+    response = client.get("/search", query_string={"q": "' OR 1=1 --"})
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+def test_search_union_payload_does_not_leak_schema(client):
+    payload = "' UNION SELECT name, sql, type FROM sqlite_master --"
+    response = client.get("/search", query_string={"q": payload})
+    assert response.status_code == 200
+    assert response.get_json() == []    
