@@ -80,10 +80,12 @@ def get_user(user_id):
 @app.get("/search")
 def search_users():
     q = request.args.get("q", "")
+    escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     conn = get_db()
     try:
         rows = conn.execute(
-            "SELECT id, name, role FROM users WHERE name LIKE ?", (f"%{q}%",)
+            "SELECT id, name, role FROM users WHERE name LIKE ? ESCAPE '\\'",
+            (f"%{escaped}%",),
         ).fetchall()
     finally:
         conn.close()
