@@ -1,4 +1,6 @@
+import hmac
 import ipaddress
+import os
 import sqlite3
 import subprocess
 
@@ -7,10 +9,6 @@ from flask import Flask, jsonify, request
 app = Flask(__name__)
 app.config["DATABASE"] = "users.db"
 
-# INTENTIONALLY VULNERABLE (VULN-03): hardcoded secret.
-# The admin token is written in the source code and committed to Git.
-# Kept on purpose for this learning project.
-ADMIN_TOKEN = "9f2c4e7a1b8d3f6e0a5c2b9d4e7f1a3c"
 
 SEED_USERS = [
     ("alice", "admin"),
@@ -108,7 +106,11 @@ def ping():
 
 @app.delete("/admin/users/<int:user_id>")
 def delete_user(user_id):
-    if request.headers.get("X-Admin-Token") != ADMIN_TOKEN:
+    expected = os.environ.get("ADMIN_TOKEN")
+    if not expected:
+        return jsonify(error="admin API disabled"), 503
+    provided = request.headers.get("X-Admin-Token", "")
+    if not hmac.compare_digest(provided.encode(), expected.encode()):
         return jsonify(error="unauthorized"), 401
     conn = get_db()
     try:
