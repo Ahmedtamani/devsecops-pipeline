@@ -1,3 +1,6 @@
+import hmac
+import ipaddress
+import os
 import sqlite3
 import subprocess
 
@@ -6,10 +9,6 @@ from flask import Flask, jsonify, request
 app = Flask(__name__)
 app.config["DATABASE"] = "users.db"
 
-# INTENTIONALLY VULNERABLE (VULN-03): hardcoded secret.
-# The admin token is written in the source code and committed to Git.
-# Kept on purpose for this learning project.
-ADMIN_TOKEN = "9f2c4e7a1b8d3f6e0a5c2b9d4e7f1a3c"
 
 SEED_USERS = [
     ("alice", "admin"),
@@ -79,14 +78,13 @@ def get_user(user_id):
 
 @app.get("/search")
 def search_users():
-    # INTENTIONALLY VULNERABLE (VULN-01): SQL injection.
-    # The search term is inserted into the query with an f-string.
-    # Kept on purpose for this learning project. Compare with /users.
     q = request.args.get("q", "")
+    escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     conn = get_db()
     try:
         rows = conn.execute(
-            f"SELECT id, name, role FROM users WHERE name LIKE '%{q}%'"
+            "SELECT id, name, role FROM users WHERE name LIKE ? ESCAPE '\\'",
+            (f"%{escaped}%",),
         ).fetchall()
     finally:
         conn.close()
@@ -95,19 +93,24 @@ def search_users():
 
 @app.get("/ping")
 def ping():
-    # INTENTIONALLY VULNERABLE (VULN-02): OS command injection.
-    # The host parameter is passed to a shell (shell=True) without validation.
-    # Kept on purpose for this learning project.
     host = request.args.get("host", "127.0.0.1")
+    try:
+        ip = ipaddress.IPv4Address(host)
+    except ValueError:
+        return jsonify(error="invalid host"), 400
     result = subprocess.run(
-        f"ping -c 1 {host}", shell=True, capture_output=True, text=True, timeout=5
+        ["ping", "-c", "1", str(ip)], capture_output=True, text=True, timeout=5
     )
     return jsonify(returncode=result.returncode, output=result.stdout)
 
 
 @app.delete("/admin/users/<int:user_id>")
 def delete_user(user_id):
-    if request.headers.get("X-Admin-Token") != ADMIN_TOKEN:
+    expected = os.environ.get("ADMIN_TOKEN")
+    if not expected:
+        return jsonify(error="admin API disabled"), 503
+    provided = request.headers.get("X-Admin-Token", "")
+    if not hmac.compare_digest(provided.encode(), expected.encode()):
         return jsonify(error="unauthorized"), 401
     conn = get_db()
     try:
